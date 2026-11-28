@@ -77,7 +77,7 @@ def step_scout(conn, vod, info, transcript, levels):
 SPARES = 2  # moments judged beyond what was asked for, when the judge skips some
 
 
-def step_pick(conn, vod, info):
+def step_pick(conn, vod, info, levels):
     """Ranks the proposals nobody has judged yet, best first, numbering on
     from any earlier pick for the same video (Find 3 more)."""
     vid = vod["id"]
@@ -87,7 +87,7 @@ def step_pick(conn, vod, info):
     check_budget(conn)
     db.set_state(conn, vid, "judging", f"Picking the best of {len(rows)} moments")
     meta = {"channel": info.get("channel"), "title": info.get("title")}
-    picks, tin, tout = ranker.pick_moments(meta, rows, 3 * config.MOMENTS_PER_VOD)
+    picks, tin, tout = ranker.pick_moments(meta, rows, 3 * config.MOMENTS_PER_VOD, levels)
     db.record_usage(conn, vid, "pick", config.JUDGE_MODEL, tin, tout)
     start = conn.execute("SELECT COALESCE(MAX(pick_rank), 0) FROM moments WHERE vod_id=?", (vid,)).fetchone()[0]
     conn.executemany("UPDATE moments SET pick_rank=?, pick_why=? WHERE id=?",
@@ -145,7 +145,7 @@ def pick_and_judge(conn, vod, info, transcript, levels):
     ranked_left = conn.execute("SELECT COUNT(*) FROM moments WHERE vod_id=? AND judged=0"
                                " AND pick_rank IS NOT NULL", (vid,)).fetchone()[0]
     if not ranked_left:
-        step_pick(conn, vod, info)
+        step_pick(conn, vod, info, levels)
     step_judge(conn, vod, info, transcript, levels)
 
 

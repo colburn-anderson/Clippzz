@@ -284,7 +284,15 @@ Below is every moment a scout proposed after reading the video's transcript \
 ten minutes at a time: its id, time, length, kind, what happens, why it might \
 be funny, and the scout's score. The scout never saw the other stretches, so \
 its scores do not compare across the video. Compare the moments with each \
-other yourself.
+other yourself. "loud Ns" counts the seconds of the moment that are among the \
+loudest of the whole video: screaming, a crowd, an explosion.
+
+A reviewer then watches the video frames of your top picks and rejects any \
+whose payoff happens only in the audio, in menus or in dark or static \
+gameplay. In a gameplay stream with a small face camera, the best bets are \
+moments where the streamer's face or body sells it (screaming, jumping up, \
+running around the room), usually loud ones, or where the game shows \
+something big and clear (a crash, an explosion, a chase).
 
 Rank the moments most likely to go viral as a Short, best first:
 - One bit a stranger gets within two seconds, with a clear payoff: a fail, a \
@@ -326,13 +334,23 @@ def _hms(seconds: float) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
-def pick_moments(meta: dict, proposals: list[dict], n: int):
+def loud_seconds(levels: list[float], threshold: float, start_s: float, end_s: float) -> int:
+    """Seconds of start..end that are among the loudest of the video."""
+    return sum(1 for v in levels[max(0, int(start_s)):int(end_s) + 1] if v > threshold)
+
+
+def pick_moments(meta: dict, proposals: list[dict], n: int, levels: list[float] | None = None):
     """Returns ([(moment_id, why)], input_tokens, output_tokens): up to n of
     the proposals, best first, by how likely each is to go viral."""
     shown = sorted(proposals, key=lambda m: -(m["scout_score"] or 0))[:PICK_INPUT_MAX]
     shown.sort(key=lambda m: m["start_s"])
+    threshold = loud_threshold(levels or [])
+
+    def loud(m):
+        return f", loud {loud_seconds(levels, threshold, m['start_s'], m['end_s'])}s" if levels else ""
+
     listed = "\n".join(
-        f"[{m['id']}] at {_hms(m['start_s'])}, {m['end_s'] - m['start_s']:.0f}s, {m['scout_kind']},"
+        f"[{m['id']}] at {_hms(m['start_s'])}, {m['end_s'] - m['start_s']:.0f}s{loud(m)}, {m['scout_kind']},"
         f" scout {m['scout_score']}: {m['scout_summary']} Why: {m['scout_why']}" for m in shown)
     user = (f"Streamer or channel: {meta.get('channel') or 'unknown'}\n"
             f"Video title: {meta.get('title') or 'unknown'}\n\n"

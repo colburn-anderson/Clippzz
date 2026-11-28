@@ -33,14 +33,19 @@ class PickTest(unittest.TestCase):
         fake.messages.create.return_value = fake_response({"picks": [
             {"id": 4, "why": "a"}, {"id": 99, "why": "made up"}, {"id": 4, "why": "again"},
             {"id": 2, "why": "b"}, {"id": 5, "why": "c"}]})
+        levels = [-40.0] * 1000
+        levels[905:912] = [-5.0] * 7        # moment 1 (900 to 930 s) holds the loudest seconds
         with mock.patch.object(ranker, "client", return_value=fake):
-            picks, tin, tout = ranker.pick_moments({"channel": "IShowSpeed", "title": "GTA 6"}, proposals, 2)
+            picks, tin, tout = ranker.pick_moments({"channel": "IShowSpeed", "title": "GTA 6"},
+                                                   proposals, 2, levels)
         self.assertEqual(picks, [(4, "a"), (2, "b")])
         self.assertEqual((tin, tout), (1000, 100))
         kw = fake.messages.create.call_args.kwargs
         self.assertIn("come mostly for IShowSpeed", kw["system"])
         listed = kw["messages"][0]["content"]
         self.assertLess(listed.index("[5]"), listed.index("[1]"))  # in the order they happen
+        self.assertIn("[1] at 0:15:00, 30s, loud 7s,", listed)
+        self.assertIn("[2] at 0:13:20, 30s, loud 0s,", listed)
 
 
 class PickAndJudgeTest(unittest.TestCase):
