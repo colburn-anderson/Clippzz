@@ -124,6 +124,20 @@ class PickAndJudgeTest(unittest.TestCase):
         self.assertIsNone(vod["want_moments"])
 
 
+class WorkerOrderTest(unittest.TestCase):
+    def test_an_approved_clip_goes_before_a_scan(self):
+        with db.session() as conn:
+            vid = f"q{int(time.time() * 1e6) % 10**10:010d}"
+            db.add_vod(conn, vid, f"https://www.youtube.com/watch?v={vid}")     # a scan waiting
+            mid = conn.execute("INSERT INTO moments (vod_id, start_s, end_s) VALUES (?, 1, 30)", (vid,)).lastrowid
+            db.add_clip(conn, mid)                                               # and an approved clip
+            with mock.patch.object(worker, "run_clip") as run_clip, \
+                    mock.patch.object(worker, "process") as process:
+                self.assertTrue(worker.run_once(conn))
+        run_clip.assert_called_once()
+        process.assert_not_called()
+
+
 class ReviewOrderTest(unittest.TestCase):
     def test_newest_video_first(self):
         soon = time.time() + 1000   # newer than every other test's video, so both make the top 20

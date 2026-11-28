@@ -193,13 +193,16 @@ def run_clip(conn, clip):
 
 
 def run_once(conn) -> bool:
-    vod = db.next_vod(conn)
-    if not vod:
-        clip = db.next_clip(conn)
-        if not clip:
-            return False
+    # Clips first: the owner approved each one and is waiting to post it,
+    # while a scan only adds moments to review. A long stream's scan can take
+    # half an hour, so it waits; one already under way finishes first.
+    clip = db.next_clip(conn)
+    if clip:
         run_clip(conn, clip)
         return True
+    vod = db.next_vod(conn)
+    if not vod:
+        return False
     vid = vod["id"]
     log.info("processing %s (state %s, attempt %s)", vid, vod["state"], vod["attempts"] + 1)
     try:
