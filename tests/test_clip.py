@@ -87,6 +87,17 @@ class CaptionTest(unittest.TestCase):
         self.assertEqual(stage[1].y, render.CAPTION_Y)
         self.assertEqual(stage[1].colour, "white")
 
+    def test_a_long_stage_direction_over_speech_moves_up_a_line_more(self):
+        beats = render.build_timeline([{"start_s": 0.0, "end_s": 4.0}])
+        speech = render.speech_events([[1.0, 1.4, "bro"]], beats)
+        stage = render.stage_events([{"start_s": 0.8, "end_s": 2.0, "color": "white",
+                                      "text": "speed trying to escape the cops again"}], beats)
+        render.place(speech, stage)
+        self.assertLess(stage[0].y, render.STAGE_Y_ABOVE)
+        # The one that wrapped in clip 9 is now sized to stay on one line.
+        text = "*CLEAN GET AWAY*"
+        self.assertEqual(render._lines(text, render._size(text, render.STAGE_SIZE)), 1)
+
     def test_closing_stage_direction_stays_readable(self):
         beats = render.build_timeline([{"start_s": 0.0, "end_s": 3.0}])
         stage = render.stage_events([{"start_s": 2.8, "end_s": 3.5, "text": "plate secured", "color": "cyan"}], beats)

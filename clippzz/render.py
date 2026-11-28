@@ -7,6 +7,7 @@ then lays the speech captions, stage directions, colour hits, emoji
 stickers, sound effects, music and an optional freeze-frame ending on the
 joined timeline (output time).
 """
+import math
 import re
 import subprocess
 from dataclasses import dataclass
@@ -20,7 +21,11 @@ STAGE_Y_ABOVE = 985   # a stage direction moves up here when speech shares the s
 FONT = "Montserrat Black"
 # Sized to match the reference channel: capitals about 4 percent of frame height.
 SPEECH_SIZE, STAGE_SIZE, MIN_SIZE = 150, 132, 80
-CHAR_WIDTH = 0.47  # measured: Montserrat Black capitals advance about 0.47 x font size
+# Montserrat Black capitals advance about 0.47 x font size in narrow words, but
+# wide letters (W, A, G) run longer: at 0.47 "*CLEAN GET AWAY*" wrapped onto two
+# lines and hit the speech caption under it. 0.53 keeps such lines on one.
+CHAR_WIDTH = 0.53
+LINE_WIDTH = 980   # the subtitle box: the frame less 50 px margins either side
 
 # Caption colours in ASS order (blue, green, red): yellow is #FFE61F.
 COLOURS = {
@@ -311,10 +316,12 @@ def stage_events(directions: list[dict], beats: list[Beat]) -> list[Event]:
 
 
 def place(speech: list[Event], stage: list[Event]) -> list[Event]:
-    """A stage direction that shares the screen with speech moves up."""
+    """A stage direction that shares the screen with speech moves up, and a
+    line further for each extra line it wraps onto, so the two never touch."""
     for s in stage:
         if any(e.start < s.end and s.start < e.end for e in speech):
-            s.y = STAGE_Y_ABOVE
+            size = _size(s.text, STAGE_SIZE)
+            s.y = STAGE_Y_ABOVE - (_lines(s.text, size) - 1) * int(size * 0.75)
     return speech + stage
 
 
@@ -324,6 +331,11 @@ def _ass_time(t: float) -> str:
     m, cs = divmod(cs, 6000)
     s, cs = divmod(cs, 100)
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _lines(text: str, size: int) -> int:
+    """Lines the text will likely take at this font size."""
+    return max(1, math.ceil(len(text) * CHAR_WIDTH * size / LINE_WIDTH))
 
 
 def _size(text: str, base: int) -> int:
