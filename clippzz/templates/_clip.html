@@ -11,17 +11,15 @@
     {% set plan_ = c.plan|fromjsonobj %}
     {% if plan_._app_song %}<div class="appsong">Add in the app when posting: <strong>{{ plan_._app_song.name }}</strong>{% if plan_._app_song.part %}, {{ plan_._app_song.part }}{% endif %}. Keep the clip's own audio at full and the song at about 20 to 30 percent.</div>{% endif %}
     <details>
-      <summary>Post text: title, description, caption</summary>
+      <summary>Post text: YouTube title and description, Facebook caption</summary>
       <div class="small dim" style="margin-top:6px">YouTube title</div>
       <div class="copybox"><textarea class="posttext" rows="2" readonly>{{ post.title }}</textarea><button type="button" class="copy">Copy</button></div>
       <div class="small dim">YouTube description</div>
       <div class="copybox"><textarea class="posttext" rows="7" readonly>{{ post.description }}</textarea><button type="button" class="copy">Copy</button></div>
-      <div class="small dim">Instagram caption</div>
-      <div class="copybox"><textarea class="posttext" rows="7" readonly>{{ post.caption }}</textarea><button type="button" class="copy">Copy</button></div>
-      <div class="small dim">Facebook caption (only when posting on Facebook separately; Share to Facebook from Instagram reuses the Instagram one)</div>
+      <div class="small dim">Facebook caption (the Reel's description)</div>
       <div class="copybox"><textarea class="posttext" rows="7" readonly>{{ post.facebook }}</textarea><button type="button" class="copy">Copy</button></div>
       <p class="small dim">YouTube: audience "No, it's not made for kids", altered content "No", category Entertainment, visibility Public.<br>
-        Instagram: no tags or collaborators, AI label off, Share to Facebook on, and pick a cover frame with a face and a caption.</p>
+        Facebook: post it as a Reel from the Chat Clip That Page, add no music in the app (the clip has its own), and pick a cover frame with a face and a caption.</p>
     </details>
     {% set plan = c.plan|fromjsonobj %}
     {% if plan %}

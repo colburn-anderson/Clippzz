@@ -34,14 +34,15 @@ templates.env.filters["fromjsonobj"] = lambda t: db.loads(t, {}) or {}
 
 
 # Creators named by a hashtag in a title, with their YouTube channels (checked to
-# exist) and their Instagram handles where known for sure.
+# exist).
 CREATORS = {
     "ishowspeed": ("IShowSpeed", "https://www.youtube.com/@IShowSpeed"),
     "kaicenat": ("Kai Cenat", "https://www.youtube.com/@KaiCenat"),
     "fanum": ("Fanum", "https://www.youtube.com/@Fanum"),
     "stableronaldo": ("Stable Ronaldo", "https://www.youtube.com/@StableRonaldo"),
 }
-INSTAGRAM = {"ishowspeed": "@ishowspeed", "kaicenat": "@kaicenat"}
+# The game or show a title names, as the hashtag people follow for it.
+TOPICS = {"GTA 6": "#gta6", "GTA VI": "#gta6", "MINECRAFT": "#minecraft", "FORTNITE": "#fortnite"}
 # Names to keep capitalised when a capitals-only title is turned into a sentence.
 NAMES = ["IShowSpeed", "Speed", "Kai Cenat", "Kai", "Fanum", "Stable Ronaldo", "Ronaldo", "Duke Dennis",
          "Serena Williams", "Serena", "Minecraft", "GTA"]
@@ -65,12 +66,15 @@ def _handle(url: str | None) -> str | None:
 
 
 def post_parts(clip, vod, moment_start=None) -> dict:
-    """Title, YouTube description and Instagram/Facebook caption for a clip.
+    """Title, YouTube description and Facebook caption for a clip.
     No links: a new YouTube channel cannot use them until it is verified, so
     creators are credited by @handle and the music by title, artist and licence."""
     title = (clip["title"] or "").strip()
     plan = db.loads(clip["plan"] if "plan" in clip.keys() else None, {}) or {}
     tags = [w for w in title.split() if w.startswith("#")]
+    for words, tag in TOPICS.items():
+        if words in title.upper() and tag not in tags:
+            tags.append(tag)
     for extra in ("#funny", "#streamer"):
         if extra not in tags:
             tags.append(extra)
@@ -90,14 +94,15 @@ def post_parts(clip, vod, moment_start=None) -> dict:
         lines.append(f"Music: {music}")
     lines += ["", " ".join(tags + ["#shorts"])]
     description = "\n".join(lines)
-    return {"title": title, "description": description, "caption": instagram_caption(clip, plan, tags, credits),
-            "facebook": facebook_caption(clip, plan, tags, vod)}
+    return {"title": title, "description": description, "facebook": facebook_caption(clip, plan, tags, vod)}
 
 
 def facebook_caption(clip, plan: dict, tags: list[str], vod) -> str:
-    """Facebook's format: the same short hook, creators credited by name (a typed
-    @handle only links on Facebook when picked from its list), the music, a
-    follow line with the Page name, and two or three hashtags."""
+    """A Facebook Reel's description: the hook (the only line shown before "See
+    more"), the creators credited by name (Facebook favours credited, edited
+    work over reposts; a typed @handle only links when picked from its list),
+    the music's licence credit, a follow line with the Page name, and four
+    hashtags. No "tag a friend" or "share this": Facebook demotes engagement bait."""
     hook = (plan.get("ig_hook") or "").strip() or sentence_case(clip["title"] or "")
     names = [vod["channel"]] if vod["channel"] else []
     for tag in tags:
@@ -108,27 +113,7 @@ def facebook_caption(clip, plan: dict, tags: list[str], vod) -> str:
     if clip["music_credit"]:
         music = re.sub(r"\s*\(?https?://\S+\)?", "", clip["music_credit"]).strip().rstrip(",.")
         lines.append("Music: " + music)
-    lines += ["", f"Follow {config.CHANNEL_NAME} for a new clip every day", "", " ".join(tags[:3])]
-    return "\n".join(lines)
-
-
-def instagram_caption(clip, plan: dict, tags: list[str], credits: list[str]) -> str:
-    """Instagram's own format: a short casual hook (only ~125 characters show
-    before "more"), 🎥 credits by Instagram handle, 🎵 music, a follow line,
-    and at most five hashtags (Instagram's cap since December 2025)."""
-    hook = (plan.get("ig_hook") or "").strip() or sentence_case(clip["title"] or "")
-    handles = []
-    for tag in tags:
-        handle = INSTAGRAM.get(tag.lstrip("#").lower())
-        if handle and handle not in handles:
-            handles.append(handle)
-    if not handles:  # creators without a known Instagram handle: credit by name
-        handles = [c.lstrip("@") for c in credits if c]
-    lines = [hook, "", "\U0001F3A5 " + " ".join(handles)]
-    if clip["music_credit"]:
-        music = re.sub(r"\s*\(?https?://\S+\)?", "", clip["music_credit"]).strip().rstrip(",.")
-        lines.append("\U0001F3B5 " + music)
-    lines += ["", f"Follow @{config.CHANNEL_HANDLE} for a new clip every day", "", " ".join(tags[:5])]
+    lines += ["", f"Follow {config.CHANNEL_NAME} for a new clip every day", "", " ".join(tags[:4])]
     return "\n".join(lines)
 
 

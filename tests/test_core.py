@@ -96,20 +96,25 @@ class PostTextTest(unittest.TestCase):
                             "Music: \"Monkeys Spinning Monkeys\" by Kevin MacLeod (CC BY 4.0)\n\n"
                             "#ishowspeed #kaicenat #funny #streamer #shorts")
         self.assertNotIn("http", d)
-        cap = post["caption"]
-        self.assertTrue(cap.startswith("Speed steals Kai Cenat's whole plate! \U0001F62D"))  # no ig_hook: title as a sentence
-        self.assertIn("\U0001F3A5 @ishowspeed @kaicenat", cap)
-        self.assertIn("\U0001F3B5 \"Monkeys Spinning Monkeys\" by Kevin MacLeod (CC BY 4.0)", cap)
-        self.assertIn("Follow @chatcl1pthat for a new clip every day", cap)
-        self.assertTrue(cap.endswith("#ishowspeed #kaicenat #funny #streamer"))
-        self.assertNotIn("#shorts", cap)
+        self.assertNotIn("caption", post)          # Instagram is gone; Facebook has its own caption
         fb = post["facebook"]
+        self.assertTrue(fb.startswith("Speed steals Kai Cenat's whole plate! \U0001F62D"))  # no ig_hook: title as a sentence
         self.assertIn("Credit: IShowSpeed, Kai Cenat", fb)
+        self.assertIn("Music: \"Monkeys Spinning Monkeys\" by Kevin MacLeod (CC BY 4.0)", fb)
         self.assertIn("Follow Chat Clip That for a new clip every day", fb)
-        self.assertTrue(fb.endswith("#ishowspeed #kaicenat #funny"))
+        self.assertTrue(fb.endswith("#ishowspeed #kaicenat #funny #streamer"))
         self.assertNotIn("@", fb)
+        self.assertNotIn("#shorts", fb)
         hooked = post_parts({**clip, "plan": '{"ig_hook": "Speed took the WHOLE plate \U0001F62D"}'}, vod)
-        self.assertTrue(hooked["caption"].startswith("Speed took the WHOLE plate"))
+        self.assertTrue(hooked["facebook"].startswith("Speed took the WHOLE plate"))
+
+    def test_the_game_in_a_title_becomes_a_hashtag(self):
+        from clippzz.web import post_parts
+        post = post_parts({"title": "SPEED'S PS5 CRASHED IN THE GTA 6 CHALLENGE!!! \U0001F480 #ishowspeed #kaicenat",
+                           "music_credit": None, "plan": None},
+                          {"channel": "IShowSpeed", "channel_url": None, "url": "https://www.youtube.com/watch?v=x"})
+        self.assertTrue(post["facebook"].endswith("#ishowspeed #kaicenat #gta6 #funny"))
+        self.assertIn("#ishowspeed #kaicenat #gta6 #funny #streamer #shorts", post["description"])
 
     def test_unknown_creator_uses_their_handle_or_name(self):
         from clippzz.web import post_parts

@@ -112,7 +112,7 @@ react to.
 14. Title in the channels' pattern: the claim in capitals, three exclamation \
 marks, one or two emoji, then the creators' hashtags. For example "MARLON \
 GOES BALD!!! 😂🤯 #marlon". No invented quotes or events. Also write ig_hook, \
-the first line of the Instagram caption: casual sentence case, under 90 \
+the first line of the Facebook caption: casual sentence case, under 90 \
 characters, the creators' names in it, one word in capitals for emphasis at \
 most, one or two emoji, no hashtags (for example "Speed ran to Kai's room for \
 ONE bite and took the whole plate 😭🍽️").

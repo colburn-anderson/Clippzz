@@ -74,7 +74,7 @@ def music() -> dict[str, Path]:
 
 
 def app_songs() -> list[dict]:
-    """Commercial songs the owner adds inside Instagram or YouTube at posting
+    """Commercial songs the owner adds inside YouTube or Facebook at posting
     time, where they are licensed (music/app songs.txt: song | when | part)."""
     try:
         text = (config.LIBRARY_DIR / "music" / "app songs.txt").read_text(encoding="utf-8")
