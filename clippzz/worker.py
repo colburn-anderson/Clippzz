@@ -103,7 +103,8 @@ def step_judge(conn, vod, info, transcript, levels):
     scout's score."""
     vid = vod["id"]
     want = db.wanted(vod)
-    meta = {"channel": info.get("channel"), "title": info.get("title")}
+    meta = {"channel": info.get("channel"), "title": info.get("title"),
+            "published": info.get("release_date") or info.get("upload_date")}
     threshold = ranker.loud_threshold(levels)
     kept = db.kept_count(conn, vid)
     tries = max(0, want - kept) + SPARES

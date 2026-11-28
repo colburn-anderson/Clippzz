@@ -124,6 +124,23 @@ class PickAndJudgeTest(unittest.TestCase):
         self.assertIsNone(vod["want_moments"])
 
 
+class JudgePromptTest(unittest.TestCase):
+    def test_judge_hears_when_and_where_the_video_came_out(self):
+        fake = mock.Mock()
+        fake.beta.messages.create.return_value = fake_response({
+            "joke": "j", "visual": "v", "verdict": "maybe", "score": 60, "start_s": 100.0, "end_s": 130.0,
+            "title": "t", "mood": "fail", "edit_ideas": [], "flags": ["none"]})
+        moment = {"start_s": 100.0, "end_s": 130.0, "scout_kind": "fail", "scout_summary": "s", "scout_why": "w"}
+        with mock.patch.object(ranker, "client", return_value=fake):
+            j, _, _ = ranker.judge_moment({"channel": "IShowSpeed", "title": "GTA 6", "published": "20261120"},
+                                          moment, "[100.0] hi", [])
+        kw = fake.beta.messages.create.call_args.kwargs
+        self.assertIn("Published on 2026-11-20 on IShowSpeed's own YouTube channel.",
+                      kw["messages"][0]["content"][0]["text"])
+        self.assertIn("own published stream is never leaked", kw["system"])
+        self.assertEqual(j["flags"], [])
+
+
 class WorkerOrderTest(unittest.TestCase):
     def test_an_approved_clip_goes_before_a_scan(self):
         with db.session() as conn:

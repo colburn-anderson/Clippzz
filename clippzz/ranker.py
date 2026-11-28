@@ -139,7 +139,10 @@ punch-in on his face as he realises" or "after 'you didn't even ask': 1s \
 cutaway to a disappointed-reaction meme".
 - flags: list anything that needs a human look before posting: minors on \
 screen, nudity, slurs, a real injury, gambling, private information, drama \
-about named people, leaked footage. Use ["none"] if nothing applies.
+about named people, leaked footage. Leaked means footage that was never \
+meant to be public. A game or show on the streamer's own published stream is \
+never leaked, even one you believe is unreleased: it may have come out after \
+your training. Use ["none"] if nothing applies.
 
 Auto-captions mishear words and names. Read through the errors.
 """
@@ -329,6 +332,11 @@ def focus_note() -> str:
             f"moment without {f} has to be exceptional.")
 
 
+def _date(yyyymmdd) -> str:
+    d = str(yyyymmdd or "")
+    return f"{d[:4]}-{d[4:6]}-{d[6:]}" if len(d) == 8 and d.isdigit() else ""
+
+
 def _hms(seconds: float) -> str:
     s = int(seconds)
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
@@ -378,11 +386,15 @@ def pick_moments(meta: dict, proposals: list[dict], n: int, levels: list[float] 
 def judge_moment(meta: dict, moment: dict, transcript_text: str, frames: list[tuple[float, bytes]]):
     """Returns (judgement, input_tokens, output_tokens)."""
     focus = focus_note()
+    published = _date(meta.get("published"))
+    owner = f"{meta['channel']}'s" if meta.get("channel") else "the streamer's"
+    where = f"Published{' on ' + published if published else ''} on {owner} own YouTube channel."
     content = [{
         "type": "text",
         "text": (
             f"Streamer or channel: {meta.get('channel') or 'unknown'}\n"
             f"Video title: {meta.get('title') or 'unknown'}\n"
+            f"{where}\n"
             f"{focus + chr(10) if focus else ''}\n"
             f"The scout proposed {moment['start_s']:.0f}s to {moment['end_s']:.0f}s "
             f"as a \"{moment.get('scout_kind')}\" moment.\n"
