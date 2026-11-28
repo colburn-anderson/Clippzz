@@ -28,13 +28,16 @@ Kai's plate and runs. No long story, no context dump.
 
 2. 12 to 28 seconds; long enough to show how it ends, never longer than that.
 
-3. Chopped hard. Keep only the beats that tell the bit: setup, the action \
-step by step, the reaction, the payoff. A beat is one continuous stretch of \
-the source, usually 0.6 to 2.5 seconds, so there is a cut every 1.5 to 2.5 \
-seconds on average. Drop everything else: pauses, walking or travel (a short \
-glimpse at most), repeated lines, reading chat, crosstalk that adds nothing. \
-Beats stay in the order they happened. The source may switch cameras by \
-itself; that is fine inside a beat.
+3. Chopped hard, down to the people. The owner, after watching the first \
+clips: a viral Short is just their interactions. Keep what people say to each \
+other and how they react, plus a glimpse (about a second) of the action a line \
+is about. A 2-minute section usually ends up about 20 seconds long, with most \
+of it cut. A beat is one continuous stretch of the source, usually 0.6 to 2.5 \
+seconds, so there is a cut every 1.5 to 2.5 seconds on average. Cut everything \
+else: gameplay or travel nobody is talking over, menus and loading screens, \
+pauses, repeated lines, reading chat, crosstalk that adds nothing. Beats stay \
+in the order they happened. The source may switch cameras by itself; that is \
+fine inside a beat.
 
 4. Open with the setup. If someone says the setup ("I'm about to run all the \
 way to your room to take a bite"), that line is the first beat, even if it is \
@@ -114,6 +117,12 @@ characters, the creators' names in it, one word in capitals for emphasis at \
 most, one or two emoji, no hashtags (for example "Speed ran to Kai's room for \
 ONE bite and took the whole plate 😭🍽️").
 
+15. The owner's note on this moment comes first. When it says where to \
+start or end, which beats to keep, what the captions say or which song to \
+use, follow it exactly, even where it goes against a rule above. Captions it \
+quotes are stage directions, used as written. Stream times in it (like \
+2:06:30) are converted with the section's start time given below.
+
 Times: every time is in seconds from the start of the section, to two \
 decimals. Put beat edges in the gaps between words, using the transcript \
 times, and check each beat against the frames. Under fit, say honestly \
@@ -140,14 +149,15 @@ def system_prompt(sound_names: list[str], music_names: list[str], app_songs=()) 
                       "\"none\".")
     if music_names:
         music_line = (
-            "one background track from the owner's library plays quietly under the "
-            "whole clip and dips under speech. Pick the one that fits the mood, or "
-            f"\"none\": {'; '.join(music_names)}.")
+            "the owner wants a song playing under the clip. One background track from the "
+            "owner's library plays quietly under the whole clip and dips under speech. Pick "
+            "the one that fits the mood (an upbeat goofy track also works under a fail or a "
+            f"rage, meme style), or \"none\" only when nothing fits: {'; '.join(music_names)}.")
     else:
         music_line = "none available yet; choose \"none\"."
     if app_songs:
         music_line += (
-            " Or an in-app song, which the owner adds inside Instagram or YouTube when "
+            " Or an in-app song, which the owner adds inside YouTube or Facebook when "
             "posting (it is licensed there, so the clip gets no music of its own): "
             + "; ".join(f"\"app: {s['name']}\" for {s['when']}" for s in app_songs)
             + ". Choose an in-app song only when its mood clearly fits the moment.")

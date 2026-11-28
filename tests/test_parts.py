@@ -115,7 +115,9 @@ class TimelineTest(unittest.TestCase):
         note = clipper.parts_note(pieces)
         self.assertIn("part 1: 0.0 to 14.0 s, from 1:26:16 in the stream", note)
         self.assertIn("part 2 (the moment): 14.0 to 136.0 s, from 1:30:54 in the stream", note)
-        self.assertEqual(clipper.parts_note(pieces[1:]), "")
+        one = clipper.parts_note(pieces[1:])   # a single part: where it starts, for the owner's stream times
+        self.assertIn("This section starts at 1:30:54 in the stream.", one)
+        self.assertIn("1:31:24 in the stream is 30.0 s here", one)
 
     def test_finding_parts_shows_as_the_download_step(self):
         self.assertEqual(web.clip_step("working", "Finding the other times in the stream"), 1)

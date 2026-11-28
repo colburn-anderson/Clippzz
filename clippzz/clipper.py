@@ -213,9 +213,15 @@ def part_youtube_words(vid: str, pieces: list[dict]) -> list[tuple[float, str]]:
 
 
 def parts_note(pieces: list[dict]) -> str:
-    """What the planner needs to know when the footage joins several parts."""
-    if len(pieces) < 2:
+    """Where the footage sits in the stream, so stream times in the owner's
+    note (like 2:06:30) can be found in it, and how several parts join."""
+    if not pieces:
         return ""
+    if len(pieces) == 1:
+        start = pieces[0]["start"]
+        return (f"This section starts at {parts.clock(start)} in the stream. Subtract that from a "
+                f"stream time in the owner's note to get the time here (for example, "
+                f"{parts.clock(start + 30)} in the stream is 30.0 s here).\n")
     rows = "\n".join(f"  part {i}{' (the moment)' if p.get('main') else ''}: {p['at']:.1f} to "
                      f"{p['at'] + p['dur']:.1f} s, from {parts.clock(p['start'])} in the stream"
                      for i, p in enumerate(pieces, 1))
