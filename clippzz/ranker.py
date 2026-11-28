@@ -1,10 +1,14 @@
-"""Finds the funny moments. Two passes, funny first:
+"""Finds the funny moments. Three passes, funny first:
 
 1. Scout (cheap model) reads the whole transcript in ten-minute stretches and
    proposes moments. Most stretches should yield nothing.
-2. Judge (strong model) looks at video frames plus the word-timed transcript
-   for the best few proposals and must explain the joke in one line. If it
-   cannot, the moment is dropped.
+2. Pick (strong model, low effort) compares every proposal with the others
+   and ranks the few most likely to go viral, favouring the streamer the
+   channel's viewers come for. The scout's scores cannot do this: each
+   stretch was scored on its own.
+3. Judge (strong model) looks at video frames plus the word-timed transcript
+   for the picked moments, best first, and must explain the joke in one line.
+   If it cannot, the moment is dropped and the next pick takes its place.
 """
 import base64
 import json
@@ -268,15 +272,100 @@ def dedupe(moments: list[dict]) -> list[dict]:
     return kept
 
 
-# ---------- pass 2: judge ----------
+# ---------- pass 2: pick ----------
+
+PICK_SYSTEM = """\
+You choose which moments from one video a clip channel looks at closely. The \
+channel turns livestreams and highlight videos into 12 to 28 second vertical \
+YouTube Shorts. Only a few moments per video get a close look, so your \
+ranking decides what the owner sees.
+
+Below is every moment a scout proposed after reading the video's transcript \
+ten minutes at a time: its id, time, length, kind, what happens, why it might \
+be funny, and the scout's score. The scout never saw the other stretches, so \
+its scores do not compare across the video. Compare the moments with each \
+other yourself.
+
+Rank the moments most likely to go viral as a Short, best first:
+- One bit a stranger gets within two seconds, with a clear payoff: a fail, a \
+roast, a huge reaction, chaos, a confident claim instantly proven wrong.
+- Big visible reactions and physical comedy beat talk over gameplay.
+- Lines people would quote, and moments they would send to a friend.
+- Leave out moments that need context from earlier in the stream, hype with \
+no payoff, sponsor segments and chat reading.
+- Two proposals of the same bit count once: keep the better one.
+{focus}
+Return up to {n} ids, best first, each with a short reason. Return fewer if \
+fewer deserve a close look."""
+
+PICK_SCHEMA = {
+    "type": "object",
+    "properties": {"picks": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}, "why": {"type": "string"}},
+        "required": ["id", "why"], "additionalProperties": False}}},
+    "required": ["picks"],
+    "additionalProperties": False,
+}
+
+PICK_INPUT_MAX = 250    # proposals shown to the picker, best scout scores first; caps day-long streams
+
+
+def focus_note() -> str:
+    """One sentence on who the channel's viewers come for, or "" if unset."""
+    f = (config.FOCUS or "").strip()
+    if not f:
+        return ""
+    return (f"The channel's viewers come mostly for {f}. A moment centered on {f} (a line, "
+            f"a reaction, a fail) beats an equally funny one about someone else, and a "
+            f"moment without {f} has to be exceptional.")
+
+
+def _hms(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def pick_moments(meta: dict, proposals: list[dict], n: int):
+    """Returns ([(moment_id, why)], input_tokens, output_tokens): up to n of
+    the proposals, best first, by how likely each is to go viral."""
+    shown = sorted(proposals, key=lambda m: -(m["scout_score"] or 0))[:PICK_INPUT_MAX]
+    shown.sort(key=lambda m: m["start_s"])
+    listed = "\n".join(
+        f"[{m['id']}] at {_hms(m['start_s'])}, {m['end_s'] - m['start_s']:.0f}s, {m['scout_kind']},"
+        f" scout {m['scout_score']}: {m['scout_summary']} Why: {m['scout_why']}" for m in shown)
+    user = (f"Streamer or channel: {meta.get('channel') or 'unknown'}\n"
+            f"Video title: {meta.get('title') or 'unknown'}\n\n"
+            f"Proposed moments, in the order they happen:\n{listed}")
+    focus = focus_note()
+    response = client().messages.create(
+        model=config.JUDGE_MODEL,
+        max_tokens=8000,
+        system=PICK_SYSTEM.format(focus=f"- {focus}\n" if focus else "", n=n),
+        thinking={"type": "adaptive"},
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": PICK_SCHEMA}},
+        messages=[{"role": "user", "content": user}],
+    )
+    known = {m["id"] for m in shown}
+    picks = []
+    for p in _parse(response, "pick").get("picks", []):
+        mid = p.get("id")
+        if mid in known and mid not in {q[0] for q in picks}:
+            picks.append((mid, str(p.get("why") or "")[:500]))
+    return picks[:n], *_usage(response)
+
+
+# ---------- pass 3: judge ----------
 
 def judge_moment(meta: dict, moment: dict, transcript_text: str, frames: list[tuple[float, bytes]]):
     """Returns (judgement, input_tokens, output_tokens)."""
+    focus = focus_note()
     content = [{
         "type": "text",
         "text": (
             f"Streamer or channel: {meta.get('channel') or 'unknown'}\n"
-            f"Video title: {meta.get('title') or 'unknown'}\n\n"
+            f"Video title: {meta.get('title') or 'unknown'}\n"
+            f"{focus + chr(10) if focus else ''}\n"
             f"The scout proposed {moment['start_s']:.0f}s to {moment['end_s']:.0f}s "
             f"as a \"{moment.get('scout_kind')}\" moment.\n"
             f"Scout's summary: {moment.get('scout_summary')}\n"

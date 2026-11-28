@@ -1,4 +1,4 @@
-"""The worker: takes queued VODs through fetch -> listen -> scout -> judge,
+"""The worker: takes queued VODs through fetch -> listen -> scout -> pick -> judge,
 and makes the clips queued from the dashboard.
 
 Each step saves its result before the next starts, so the worker can be
@@ -74,18 +74,48 @@ def step_scout(conn, vod, info, transcript, levels):
     return len(kept)
 
 
-def step_judge(conn, vod, info, transcript, levels):
+SPARES = 2  # moments judged beyond what was asked for, when the judge skips some
+
+
+def step_pick(conn, vod, info):
+    """Ranks the proposals nobody has judged yet, best first, numbering on
+    from any earlier pick for the same video (Find 3 more)."""
     vid = vod["id"]
+    rows = [dict(r) for r in conn.execute("SELECT * FROM moments WHERE vod_id=? AND judged=0", (vid,))]
+    if not rows:
+        return 0
+    check_budget(conn)
+    db.set_state(conn, vid, "judging", f"Picking the best of {len(rows)} moments")
+    meta = {"channel": info.get("channel"), "title": info.get("title")}
+    picks, tin, tout = ranker.pick_moments(meta, rows, 3 * config.MOMENTS_PER_VOD)
+    db.record_usage(conn, vid, "pick", config.JUDGE_MODEL, tin, tout)
+    start = conn.execute("SELECT COALESCE(MAX(pick_rank), 0) FROM moments WHERE vod_id=?", (vid,)).fetchone()[0]
+    conn.executemany("UPDATE moments SET pick_rank=?, pick_why=? WHERE id=?",
+                     [(start + i, why, mid) for i, (mid, why) in enumerate(picks, 1)])
+    conn.commit()
+    return len(picks)
+
+
+def step_judge(conn, vod, info, transcript, levels):
+    """Watches the picked moments, best first, until the video has as many
+    worth a look as the owner wants. A skipped moment is replaced by the next
+    pick, at most SPARES times per run; unranked proposals come last, by the
+    scout's score."""
+    vid = vod["id"]
+    want = db.wanted(vod)
     meta = {"channel": info.get("channel"), "title": info.get("title")}
     threshold = ranker.loud_threshold(levels)
-    rows = conn.execute(
-        "SELECT * FROM moments WHERE vod_id=? ORDER BY scout_score DESC, id LIMIT ?",
-        (vid, config.MAX_JUDGED)).fetchall()
-    todo = [r for r in rows if not r["judged"]]
-    for n, row in enumerate(todo, 1):
+    kept = db.kept_count(conn, vid)
+    tries = max(0, want - kept) + SPARES
+    while kept < want and tries > 0:
+        row = conn.execute(
+            "SELECT * FROM moments WHERE vod_id=? AND judged=0"
+            " ORDER BY pick_rank IS NULL, pick_rank, scout_score DESC, id LIMIT 1", (vid,)).fetchone()
+        if not row:
+            return
+        tries -= 1
         check_budget(conn)
-        db.set_state(conn, vid, "judging",
-                     f"Watching moment {len(rows) - len(todo) + n} of {len(rows)}")
+        db.set_state(conn, vid, "judging", f"Watching moment {kept + 1} of {want} closely")
         m = dict(row)
         try:
             frames = sources.frames(vid, max(0, m["start_s"] - 3), m["end_s"] + 3)
@@ -102,6 +132,21 @@ def step_judge(conn, vod, info, transcript, levels):
             (j["score"], j["verdict"], j["joke"], j["title"], j["mood"], j["visual"],
              json.dumps(j["edit_ideas"]), json.dumps(j["flags"]), j["start_s"], j["end_s"], m["id"]))
         conn.commit()
+        if j["verdict"] != "skip":
+            kept += 1
+
+
+def pick_and_judge(conn, vod, info, transcript, levels):
+    """Judges until the video has as many moments worth a look as the owner
+    wants, ranking the proposals first whenever no ranked one is left."""
+    vid = vod["id"]
+    if db.kept_count(conn, vid) >= db.wanted(vod):
+        return
+    ranked_left = conn.execute("SELECT COUNT(*) FROM moments WHERE vod_id=? AND judged=0"
+                               " AND pick_rank IS NOT NULL", (vid,)).fetchone()[0]
+    if not ranked_left:
+        step_pick(conn, vod, info)
+    step_judge(conn, vod, info, transcript, levels)
 
 
 def process(conn, vod):
@@ -120,10 +165,10 @@ def process(conn, vod):
         conn.commit()
 
     if have:
-        step_judge(conn, vod, info, transcript, levels)
-    good = conn.execute("SELECT COUNT(*) FROM moments WHERE vod_id=? AND verdict='post'", (vid,)).fetchone()[0]
+        pick_and_judge(conn, vod, info, transcript, levels)
+    good = db.kept_count(conn, vid)
     db.set_state(conn, vid, "done",
-                 f"{good} worth posting out of {have} found" if have else "Nothing funny enough found")
+                 f"{good} worth a look out of {have} found" if have else "Nothing funny enough found")
     shutil.rmtree(config.WORK_DIR / vid, ignore_errors=True)
 
 

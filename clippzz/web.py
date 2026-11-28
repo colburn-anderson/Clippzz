@@ -184,11 +184,12 @@ def _home_data(conn) -> dict:
         " (SELECT COALESCE(SUM(cost_usd),0) FROM usage u WHERE u.vod_id=v.id) AS cost"
         " FROM vods v ORDER BY v.created_at DESC").fetchall()
     # Top contenders: judged worth a look, not skipped, no clip made or being made yet.
+    # Newest video first, so each video's few best moments sit together.
     review = conn.execute(
         "SELECT m.*, v.title AS vod_title, v.channel AS vod_channel FROM moments m JOIN vods v ON v.id=m.vod_id"
         " WHERE m.judged=1 AND m.verdict IN ('post','maybe') AND (m.rating IS NULL OR m.rating='good')"
         " AND NOT EXISTS (SELECT 1 FROM clips c WHERE c.moment_id=m.id)"
-        " ORDER BY (m.flags IS NOT NULL AND m.flags NOT IN ('[]','')) ,"
+        " ORDER BY (m.flags IS NOT NULL AND m.flags NOT IN ('[]','')), v.created_at DESC,"
         " (m.rating='good') DESC, m.judge_score DESC LIMIT 20").fetchall()
     working = conn.execute(CLIP_JOIN + " WHERE c.state IN ('queued','working')"
                            " ORDER BY c.state='working' DESC, c.created_at").fetchall()
@@ -300,7 +301,7 @@ def vod_page(request: Request, vid: str):
         moments = conn.execute(
             "SELECT * FROM moments WHERE vod_id=? ORDER BY judged DESC,"
             " CASE verdict WHEN 'post' THEN 0 WHEN 'maybe' THEN 1 ELSE 2 END,"
-            " judge_score DESC, scout_score DESC", (vid,)).fetchall()
+            " judge_score DESC, pick_rank IS NULL, pick_rank, scout_score DESC", (vid,)).fetchall()
         cost = db.vod_spend(conn, vid)
         clips = {}
         for c in _vod_clips(conn, vid):
@@ -332,6 +333,23 @@ def retry(vid: str):
     with db.session() as conn:
         conn.execute("UPDATE vods SET state='queued', detail='Waiting to retry', attempts=0,"
                      " updated_at=? WHERE id=? AND state IN ('failed','paused')", (time.time(), vid))
+    return RedirectResponse(f"/vod/{vid}", status_code=303)
+
+
+@app.post("/vod/{vid}/more")
+def more_moments(vid: str):
+    """More moments worth a look from a finished video: the picker's next
+    best, watched closely like the first few."""
+    with db.session() as conn:
+        vod = conn.execute("SELECT * FROM vods WHERE id=?", (vid,)).fetchone()
+        if not vod:
+            raise HTTPException(404, "No such VOD")
+        left = conn.execute("SELECT COUNT(*) FROM moments WHERE vod_id=? AND judged=0", (vid,)).fetchone()[0]
+        if vod["state"] == "done" and left:
+            n = config.MOMENTS_PER_VOD
+            conn.execute("UPDATE vods SET want_moments=?, state='queued', detail=?, attempts=0, updated_at=?"
+                         " WHERE id=?", (db.kept_count(conn, vid) + n, f"Finding {n} more moments",
+                                         time.time(), vid))
     return RedirectResponse(f"/vod/{vid}", status_code=303)
 
 

@@ -81,9 +81,16 @@
 <p class="dim">No moment in this VOD was funny enough to propose.</p>
 {% endif %}
 
+{% if vod.state == "done" and unjudged %}
+<form method="post" action="/vod/{{ vod.id }}/more" style="margin:14px 0">
+  <button type="submit">Find 3 more moments</button>
+  <span class="small dim">Watches the next best ones closely, about 15 cents.</span>
+</form>
+{% endif %}
+
 {% if unjudged %}
 <h2>Found by the scout, not looked at closely</h2>
-<p class="small dim">Only the top {{ judged|length or "few" }} go to the detailed check to keep costs down.</p>
+<p class="small dim">Only the few most likely to go viral get the close look, to keep costs down.</p>
 {% for m in unjudged %}
 <div class="card small" id="m{{ m.id }}">
   <div class="row" style="justify-content:space-between">

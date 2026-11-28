@@ -51,8 +51,13 @@ PRICES = {
 }
 
 MONTHLY_BUDGET_USD = float(os.environ.get("CLIPPZZ_MONTHLY_BUDGET_USD", "5"))
-# How many scouted moments go on to the (more expensive) judge per VOD.
-MAX_JUDGED = int(os.environ.get("CLIPPZZ_MAX_JUDGED", "10"))
+# Moments per video that get the close look (frames plus the strong model,
+# about 4 cents each). Owner, November 28, 2026: three per video, the ones
+# most likely to go viral, and more only when he asks (Find 3 more).
+MOMENTS_PER_VOD = int(os.environ.get("CLIPPZZ_MOMENTS_PER_VOD", "3"))
+# Who the channel's viewers come for. Owner, November 28, 2026: Speed is far
+# more popular on YouTube Shorts than anyone else, so his moments go first.
+FOCUS = os.environ.get("CLIPPZZ_FOCUS", "IShowSpeed")
 MAX_ATTEMPTS = 3
 
 SCOUT_CHUNK_S = 600

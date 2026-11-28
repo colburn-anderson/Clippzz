@@ -13,7 +13,7 @@
 
 <section id="review">
   <h2>Review: top contenders</h2>
-  <p class="small dim">Watch each moment. <strong>Approve &amp; edit</strong> starts the clip straight away (about 10 minutes, roughly 40 cents); <strong>Skip</strong> hides it. Nothing is edited until you approve.</p>
+  <p class="small dim">Watch each moment. <strong>Approve &amp; edit</strong> starts the clip straight away (about 15 minutes, roughly 70 cents); <strong>Skip</strong> hides it. Nothing is edited until you approve.</p>
   {% for m in review %}
   <div class="card contender" id="m{{ m.id }}">
     <div class="row between top">
@@ -108,7 +108,7 @@
       <button class="primary" type="submit">Find funny moments</button>
     </form>
     {% if error %}<p class="error small">{{ error }}</p>{% endif %}
-    <p class="small dim" style="margin:8px 0 0">A 30-minute highlight video takes about 8 minutes and 35 cents; a long stream up to 20 minutes.</p>
+    <p class="small dim" style="margin:8px 0 0">Each video gets its 3 moments most likely to go viral: about 15 to 35 cents, and 5 to 25 minutes for a long stream. Its page has Find 3 more.</p>
   </div>
   {% for v in vods %}
   <a class="card vodlink" href="/vod/{{ v.id }}">

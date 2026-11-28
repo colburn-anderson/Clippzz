@@ -73,7 +73,12 @@ def connect() -> sqlite3.Connection:
                           ("clips", "posted_at REAL"),
                           # JSON list of the parts of the stream a clip is cut from, with
                           # where each starts on the clip's timeline; "[]" when it is one.
-                          ("clips", "parts TEXT")):
+                          ("clips", "parts TEXT"),
+                          # The picker's ranking (1 = most likely to go viral) and its reason.
+                          ("moments", "pick_rank INTEGER"), ("moments", "pick_why TEXT"),
+                          # Moments worth a look the owner wants from this video; NULL means
+                          # config.MOMENTS_PER_VOD. Find 3 more raises it.
+                          ("vods", "want_moments INTEGER")):
         try:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
         except sqlite3.OperationalError:
@@ -105,6 +110,17 @@ def set_state(conn, video_id: str, state: str, detail: str | None = None, **fiel
     sets = ", ".join(f"{k}=?" for k in cols)
     conn.execute(f"UPDATE vods SET {sets} WHERE id=?", (*cols.values(), video_id))
     conn.commit()
+
+
+def kept_count(conn, vid) -> int:
+    """Moments of a video the judge thought worth a look (not skipped)."""
+    return conn.execute("SELECT COUNT(*) FROM moments WHERE vod_id=? AND judged=1 AND verdict!='skip'",
+                        (vid,)).fetchone()[0]
+
+
+def wanted(vod) -> int:
+    """How many moments worth a look the owner wants from this video."""
+    return vod["want_moments"] or config.MOMENTS_PER_VOD
 
 
 def next_vod(conn):
