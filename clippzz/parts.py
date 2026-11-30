@@ -31,12 +31,23 @@ example "find more times he calls it bread", "every time he says X", "show \
 when it started", "add his other fails". If it does, give words to search the \
 stream's auto-captions for: 1 to 4 single words or short phrases, lowercase, \
 spelled the way speech-to-text writes them. If the note is only about how to \
-edit the moment itself, wants_more is false and terms is empty."""
+edit the moment itself, wants_more is false and terms is empty.
+
+Also, if the note says where the clip itself starts or ends in the stream (for \
+example "a great clip from 2:06:30 to about 2:08:00" or "the full clip is from \
+11:25:15"), give clip_start and clip_end as the note writes them \
+(hours:minutes:seconds or minutes:seconds). Leave either empty when the note \
+gives no such time. A time the note mentions only as another moment to add is \
+not the clip's start or end."""
 
 TERMS_SCHEMA = {"type": "object", "properties": {
     "wants_more": {"type": "boolean"},
-    "terms": {"type": "array", "items": {"type": "string"}}},
-    "required": ["wants_more", "terms"], "additionalProperties": False}
+    "terms": {"type": "array", "items": {"type": "string"}},
+    "clip_start": {"type": "string"}, "clip_end": {"type": "string"}},
+    "required": ["wants_more", "terms", "clip_start", "clip_end"], "additionalProperties": False}
+
+NOTE_NEAR_S = 1200      # a note's clip time this far from the judged moment is likely a typo
+NOTE_MAX_S = 300        # longest clip window a note can set (longer costs too much to plan)
 
 PICK_SYSTEM = """\
 You pick extra footage for a short vertical clip cut from a livestream. The \
@@ -66,6 +77,35 @@ PICK_SCHEMA = {"type": "object", "properties": {"parts": {"type": "array", "item
 def clock(seconds: float) -> str:
     s = int(seconds)
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def parse_clock(text) -> float | None:
+    """'2:06:30' or 'about 2:08:00' -> seconds; '26:30' is minutes and seconds."""
+    m = re.search(r"(\d+):(\d{2})(?::(\d{2}))?", str(text or ""))
+    if not m:
+        return None
+    a, b, c = m.groups()
+    return float(int(a) * 3600 + int(b) * 60 + int(c)) if c else float(int(a) * 60 + int(b))
+
+
+def note_window(want: dict, moment, vod_duration=None) -> tuple[float, float] | None:
+    """The clip's own start and end from the owner's note, or None. A start on
+    its own keeps the judged end (or runs a minute); times far from the moment
+    are ignored as typos; the window is at most NOTE_MAX_S long."""
+    start, end = parse_clock(want.get("clip_start")), parse_clock(want.get("clip_end"))
+    if start is None and end is None:
+        return None
+    m_start, m_end = float(moment["start_s"]), float(moment["end_s"])
+    if start is None:
+        start = min(m_start, end - 20)
+    if end is None:
+        end = m_end if m_end > start + 5 else start + 60
+    start, end = min(start, end), max(start, end)
+    if abs(start - m_start) > NOTE_NEAR_S or end - start < 3:
+        return None
+    if vod_duration:
+        end = min(end, float(vod_duration))
+    return max(0.0, start), min(end, start + NOTE_MAX_S)
 
 
 def load_lines(vid: str) -> list | None:
@@ -178,17 +218,26 @@ def ask_pick(vod, moment, note: str, hits: list[dict], lines, main):
 
 
 def find(conn, vod, moment) -> tuple[list[dict], float]:
-    """(the clip's parts, what finding them cost). The parts are [] unless the
-    owner's note asks for other times in the stream and some are found.
-    Costs about 5 cents when the note asks, a fraction of a cent otherwise."""
+    """(the clip's parts, what reading the note cost). Reads the owner's note
+    once. When it says where the clip starts or ends in the stream, the moment
+    moves there and is saved, so the footage and the plan follow the note.
+    The parts are [] unless the note asks for other times in the stream and
+    some are found in the captions. A fraction of a cent, or about 5 cents
+    when the note asks for other times."""
     note = (moment["note"] or "").strip()
-    lines = load_lines(vod["id"]) if note else None
-    if not lines:
+    if not note:
         return [], 0.0
     db.check_budget(conn)
     want, tin, tout = ask_terms(moment, note)
     cost = db.record_usage(conn, vod["id"], "parts", config.SCOUT_MODEL, tin, tout)
-    if not want.get("wants_more") or not want.get("terms"):
+    moment = dict(moment)
+    window = note_window(want, moment, vod["duration_s"])
+    if window:
+        moment["start_s"], moment["end_s"] = window
+        conn.execute("UPDATE moments SET start_s=?, end_s=? WHERE id=?", (*window, moment["id"]))
+        conn.commit()
+    lines = load_lines(vod["id"])
+    if not lines or not want.get("wants_more") or not want.get("terms"):
         return [], cost
     main = (moment["start_s"] - MAIN_BEFORE_S, moment["end_s"] + MAIN_AFTER_S)
     hits = nearest(search(lines, want["terms"], avoid=main), moment["start_s"], MAX_HITS)

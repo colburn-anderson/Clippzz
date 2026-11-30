@@ -263,10 +263,11 @@ def make(conn, clip_id: int, keep: bool = False, rerender: bool = False, reframe
         layout, find_cost = None, 0.0
         if not rerender and clip["parts"] is None and (m["note"] or "").strip():
             # Once per clip: a retry reuses what was found ("[]" when nothing).
-            step("Finding the other times in the stream")
+            # The note may also move the moment to the times it gives.
+            step("Reading your note")
             layout, find_cost = parts.find(conn, vod, m)
-            db.set_clip(conn, clip_id, "working", "Finding the other times in the stream",
-                        parts=json.dumps(layout))
+            m = conn.execute("SELECT * FROM moments WHERE id=?", (clip["moment_id"],)).fetchone()
+            db.set_clip(conn, clip_id, "working", "Reading your note", parts=json.dumps(layout))
             if layout:
                 log.info("clip %s: footage from %d parts of the stream, starting %s (cost $%.3f)", clip_id,
                          len(layout), ", ".join(parts.clock(p["start"]) for p in layout), find_cost)

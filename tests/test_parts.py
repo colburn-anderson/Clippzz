@@ -126,6 +126,46 @@ class TimelineTest(unittest.TestCase):
 
 
 
+class NoteTimesTest(unittest.TestCase):
+    MOMENT = {"id": 0, "start_s": 7650.6, "end_s": 7713.1}
+
+    def test_clock_strings(self):
+        self.assertEqual(parts.parse_clock("2:06:30"), 7590.0)
+        self.assertEqual(parts.parse_clock("about 2:08:00"), 7680.0)
+        self.assertEqual(parts.parse_clock("26:30"), 1590.0)
+        self.assertIsNone(parts.parse_clock(""))
+        self.assertIsNone(parts.parse_clock("soon"))
+
+    def test_the_notes_window(self):
+        w = parts.note_window
+        self.assertEqual(w({"clip_start": "2:06:30", "clip_end": "about 2:08:00"}, self.MOMENT), (7590.0, 7680.0))
+        # A start on its own keeps the judged end (the Watkins note: "the full clip is from 11:25:15").
+        self.assertEqual(w({"clip_start": "11:25:15", "clip_end": ""}, {"start_s": 41228.7, "end_s": 41263.5}),
+                         (41115.0, 41263.5))
+        self.assertIsNone(w({"clip_start": "", "clip_end": ""}, self.MOMENT))
+        self.assertIsNone(w({"clip_start": "0:10:00", "clip_end": ""}, self.MOMENT))   # far away: a typo
+        self.assertEqual(w({"clip_start": "2:00:00", "clip_end": "2:10:00"}, self.MOMENT), (7200.0, 7500.0))
+        self.assertEqual(w({"clip_start": "2:08:00", "clip_end": "2:06:30"}, self.MOMENT), (7590.0, 7680.0))
+
+    def test_reading_the_note_moves_the_moment(self):
+        from clippzz import db
+        with db.session() as conn:
+            vid = "notetimes01"
+            db.add_vod(conn, vid, f"https://www.youtube.com/watch?v={vid}")
+            mid = conn.execute("INSERT INTO moments (vod_id, start_s, end_s, title, joke, note) VALUES"
+                               " (?, 7650.6, 7713.1, 't', 'j', 'great clip from 2:06:30 to about 2:08:00')",
+                               (vid,)).lastrowid
+            vod = conn.execute("SELECT * FROM vods WHERE id=?", (vid,)).fetchone()
+            moment = conn.execute("SELECT * FROM moments WHERE id=?", (mid,)).fetchone()
+            answer = ({"wants_more": False, "terms": [], "clip_start": "2:06:30", "clip_end": "about 2:08:00"}, 50, 5)
+            with mock.patch.object(parts.db, "check_budget"), mock.patch.object(parts, "ask_terms", return_value=answer):
+                found, cost = parts.find(conn, vod, moment)
+            row = conn.execute("SELECT start_s, end_s FROM moments WHERE id=?", (mid,)).fetchone()
+        self.assertEqual(found, [])
+        self.assertEqual((row["start_s"], row["end_s"]), (7590.0, 7680.0))
+        self.assertEqual(web.clip_step("working", "Reading your note"), 1)
+
+
 class FetchTest(unittest.TestCase):
     def test_a_dropped_download_is_tried_again(self):
         wd, calls = Path(tempfile.mkdtemp()), []
