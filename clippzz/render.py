@@ -10,7 +10,7 @@ joined timeline (output time).
 import math
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import emoji, sounds
@@ -81,6 +81,7 @@ class Beat:
     bottom_box: list | None = None
     focus_x_end: float | None = None  # where the window has panned to by the beat's end
     focus_y_end: float | None = None
+    hold: float = 0.0               # seconds the last frame stays frozen after the beat (a pause)
 
     @property
     def dur(self) -> float:
@@ -88,7 +89,7 @@ class Beat:
 
     @property
     def out_e(self) -> float:
-        return self.out_s + self.dur
+        return self.out_s + self.dur + self.hold
 
 
 @dataclass
@@ -170,6 +171,48 @@ def to_out(t: float, beats: list[Beat], snap: str | None = None) -> float | None
     if snap == "prev" and beats:
         return beats[-1].out_e
     return None
+
+
+PAUSE_MIN_S, PAUSE_MAX_S, PAUSES_MAX = 0.3, 1.5, 3
+
+
+def apply_pauses(beats: list[Beat], pauses: list[dict]) -> tuple[list[Beat], list[tuple[Beat, dict]]]:
+    """The meme pause: the picture freezes at each pause's section time for
+    hold_s seconds, and everything after it moves later. The shot it falls in
+    is split there and its first half ends on the hold; a pause at a cut holds
+    the end of the shot before it; one in a cut gap is dropped. Returns the
+    beats and (held beat, pause) pairs, for the pauses' sounds."""
+    applied = []
+    for p in sorted(pauses or [], key=lambda p: float(p.get("at_s", -1)))[:PAUSES_MAX]:
+        t = float(p.get("at_s", -1))
+        hold = round(min(max(float(p.get("hold_s") or 0.8), PAUSE_MIN_S), PAUSE_MAX_S) * FPS) / FPS
+        i = beat_at(t, beats)
+        if i is None:
+            continue
+        b = beats[i]
+        cut = b.src_s + round((t - b.src_s) * FPS) / FPS   # on a frame
+        if cut - b.src_s < 2 / FPS:
+            if i == 0:
+                continue
+            target = beats[i - 1]
+        elif b.src_e - cut < 2 / FPS:
+            target = b
+        else:
+            frac = (cut - b.src_s) / b.dur
+            mid_x = None if b.focus_x_end is None else b.focus_x + (b.focus_x_end - b.focus_x) * frac
+            mid_y = None if b.focus_y_end is None else b.focus_y + (b.focus_y_end - b.focus_y) * frac
+            first = replace(b, src_e=cut, hold=0.0, focus_x_end=mid_x, focus_y_end=mid_y)
+            second = replace(b, src_s=cut, focus_x=b.focus_x if mid_x is None else mid_x,
+                             focus_y=b.focus_y if mid_y is None else mid_y)
+            beats[i:i + 1] = [first, second]
+            target = first
+        target.hold = round(target.hold + hold, 4)
+        applied.append((target, p))
+    t = 0.0
+    for b in beats:
+        b.out_s = round(t, 4)
+        t += b.dur + b.hold
+    return beats, applied
 
 
 # ---------- captions ----------
@@ -282,6 +325,8 @@ def speech_events(words, beats: list[Beat], fixes: dict[str, str] | None = None,
             if nxt - end < 0.6:
                 end = nxt
         end = min(end, b.out_e, start + MAX_CAPTION_S)
+        if b.hold and b.out_s + b.dur - to_out(c["e"], beats) < 0.5:
+            end = b.out_e  # the words right before a pause stay up through it
         if end - start >= 0.08:
             events.append(Event(round(start, 3), round(end, 3), c["text"], c["colour"]))
     return events
@@ -540,18 +585,20 @@ def ffmpeg_command(src, beats: list[Beat], hits: list[Hit], cues: list[Cue],
     graph = []
     for i, b in enumerate(beats):
         trim = f"[{i}:v]trim=duration={b.dur:.4f},setpts=PTS-STARTPTS"
+        held = f",tpad=stop_mode=clone:stop_duration={b.hold:.4f}" if b.hold > 0 else ""
         if b.layout == "stack":
             (tw, th, tx, ty), _, _ = panels(b, src_w, src_h)[0]
             (bw, bh, bx, by), _, _ = panels(b, src_w, src_h)[1]
             graph.append(f"{trim},split=2[pt{i}][pb{i}]")
             graph.append(f"[pt{i}]crop={tw}:{th}:{tx}:{ty},scale={W}:{PANEL_H}:flags=bicubic[qt{i}]")
             graph.append(f"[pb{i}]crop={bw}:{bh}:{bx}:{by},scale={W}:{PANEL_H}:flags=bicubic[qb{i}]")
-            graph.append(f"[qt{i}][qb{i}]vstack=inputs=2,setsar=1,fps={FPS},format=yuv420p[v{i}]")
+            graph.append(f"[qt{i}][qb{i}]vstack=inputs=2,setsar=1,fps={FPS},format=yuv420p{held}[v{i}]")
         else:
             graph.append(f"{trim},{crop_filter(b, src_w, src_h)},scale={W}:{H}:flags=bicubic,setsar=1,"
-                         f"fps={FPS},format=yuv420p[v{i}]")
+                         f"fps={FPS},format=yuv420p{held}[v{i}]")
+        # The stream's own sound stops for a pause; sound effects and music go on.
         graph.append(f"[{i}:a]{AUDIO_FMT},atrim=duration={b.dur:.4f},asetpts=PTS-STARTPTS,"
-                     f"apad=whole_dur={b.dur:.4f},afade=t=in:d=0.01,"
+                     f"apad=whole_dur={b.dur + b.hold:.4f},afade=t=in:d=0.01,"
                      f"afade=t=out:st={max(b.dur - 0.02, 0):.4f}:d=0.02[a{i}]")
     graph.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[vc][ac]")
 
@@ -625,7 +672,7 @@ def render(src, plan: dict, words, out_path: Path, src_w: int, src_h: int,
            loud=None, timeout: int = 1800) -> dict:
     """Renders the plan to out_path from src, one file or parts (see
     source_at). Returns what was placed, for the record."""
-    beats = build_timeline(plan["beats"])
+    beats, paused = apply_pauses(build_timeline(plan["beats"]), plan.get("pauses", []))
     if not beats:
         raise RuntimeError("the plan has no usable beats")
     fixes = [(f["heard"], f["write"]) for f in plan.get("caption_fixes", []) if f.get("heard")]
@@ -635,6 +682,10 @@ def render(src, plan: dict, words, out_path: Path, src_w: int, src_h: int,
     hits = hit_events(plan.get("hits", []), beats)
     names = set(sounds.choices())
     cues = sound_cues(plan.get("sounds", []), beats, names)
+    for b, p in paused:  # a pause's sound lands on the frozen frame
+        if p.get("sound") in names:
+            cues.append(Cue(round(b.out_s + b.dur, 3), p["sound"]))
+    cues.sort(key=lambda c: c.at)
     work = out_path.parent
     stickers = sticker_events(plan.get("stickers", []), beats, src_w, src_h)
 
@@ -668,4 +719,5 @@ def render(src, plan: dict, words, out_path: Path, src_w: int, src_h: int,
         raise RuntimeError("render failed: " + r.stderr.decode(errors="replace")[-600:])
     return {"duration_s": round(end_beats + freeze, 2), "beats": len(beats), "captions": len(speech),
             "stage": len(stage), "hits": len(hits), "sounds": len(cues), "stickers": len(stickers),
+            "pauses": len(paused),
             "music": plan.get("music") if track else None, "music_credit": credit}

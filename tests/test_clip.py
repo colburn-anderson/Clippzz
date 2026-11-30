@@ -177,6 +177,54 @@ class PlanTidyTest(unittest.TestCase):
         self.assertEqual(planner.format_ranges([]), "(none stand out)")
 
 
+class PauseTest(unittest.TestCase):
+    """The meme pause: the picture freezes mid-clip, a sound plays on it."""
+
+    def beats(self):
+        return render.build_timeline([{"start_s": 10.0, "end_s": 12.0}, {"start_s": 20.0, "end_s": 21.0}])
+
+    def test_a_pause_splits_its_shot_and_moves_the_rest_later(self):
+        beats, paused = render.apply_pauses(self.beats(), [{"at_s": 11.0, "hold_s": 0.8, "sound": "vine boom"}])
+        self.assertEqual([(b.src_s, b.src_e, b.hold) for b in beats],
+                         [(10.0, 11.0, 0.8), (11.0, 12.0, 0.0), (20.0, 21.0, 0.0)])
+        self.assertEqual([b.out_s for b in beats], [0.0, 1.8, 2.8])
+        self.assertAlmostEqual(render.total(beats), 3.8)
+        self.assertEqual(render.to_out(11.0, beats), 1.0)   # the frozen frame starts here
+        self.assertAlmostEqual(render.to_out(20.5, beats), 3.3)   # later moments move 0.8 s later
+        self.assertIs(paused[0][0], beats[0])
+
+    def test_pauses_at_a_cut_and_in_a_gap(self):
+        beats, paused = render.apply_pauses(self.beats(), [
+            {"at_s": 15.0, "hold_s": 0.8},   # in a cut gap: dropped
+            {"at_s": 12.0, "hold_s": 0.5},   # the end of the first shot: holds it
+            {"at_s": 20.0, "hold_s": 3.0}])  # the start of the next shot: holds the one before; at most 1.5 s
+        self.assertEqual(len(beats), 2)
+        self.assertAlmostEqual(beats[0].hold, 2.0)
+        self.assertEqual(len(paused), 2)
+
+    def test_the_command_freezes_the_picture_and_silences_the_stream(self):
+        beats, _ = render.apply_pauses(self.beats(), [{"at_s": 11.0, "hold_s": 0.8}])
+        cmd = render.ffmpeg_command(Path("src.mp4"), beats, [], [], {}, Path("c.ass"), Path("o.mp4"), 1920, 1080)
+        graph = cmd[cmd.index("-filter_complex") + 1]
+        self.assertIn("format=yuv420p,tpad=stop_mode=clone:stop_duration=0.8000[v0]", graph)
+        self.assertIn("apad=whole_dur=1.8000", graph)
+        self.assertNotIn("[v1]tpad", graph)
+        self.assertEqual(cmd[cmd.index("-t", cmd.index("-filter_complex")) + 1], "3.800")
+
+    def test_the_last_words_stay_up_through_the_pause(self):
+        beats, _ = render.apply_pauses(self.beats(), [{"at_s": 11.0, "hold_s": 0.8}])
+        ev = render.speech_events([[10.5, 10.9, "my"], [10.9, 11.0, "bro"]], beats)
+        self.assertEqual(ev[-1].text, "MY BRO")
+        self.assertAlmostEqual(ev[-1].end, 1.8)
+
+    def test_the_planner_keeps_pauses_inside_kept_shots(self):
+        plan = planner.tidy({"beats": [{"start_s": 1.0, "end_s": 3.0}], "pauses": [
+            {"at_s": 2.0, "hold_s": 0.8, "sound": "vine boom"},
+            {"at_s": 2.2, "hold_s": 9, "sound": "none"},     # on top of the last one
+            {"at_s": 5.0, "hold_s": 0.8, "sound": "none"}]}, [], 10.0)
+        self.assertEqual(plan["pauses"], [{"at_s": 2.0, "hold_s": 0.8, "sound": "vine boom"}])
+
+
 class CaptionCrossCheckTest(unittest.TestCase):
     def test_youtube_words_win_where_the_two_disagree(self):
         whisper = [[0.0, 0.3, "you're"], [0.3, 0.5, "my"], [0.5, 0.8, "food"], [0.8, 1.1, "bank,"],

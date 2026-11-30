@@ -123,6 +123,15 @@ use, follow it exactly, even where it goes against a rule above. Captions it \
 quotes are stage directions, used as written. Stream times in it (like \
 2:06:30) are converted with the section's start time given below.
 
+16. Pauses, the meme pause: the picture freezes for 0.5 to 1.2 seconds right \
+after the line or reaction that lands ("my bro", the fail, the face), usually \
+with a sound such as the vine boom on it. The stream's own audio stops during \
+the pause while the sound and the music play, and the last caption stays up. \
+The owner says pauses make a clip feel real and funny: use one or two on the \
+best moments, never more than three. at_s is the section time of the frame \
+that freezes, inside a beat you keep (put it just after the key word ends). \
+When the owner's note asks for a pause, put it exactly where the note says.
+
 Times: every time is in seconds from the start of the section, to two \
 decimals. Put beat edges in the gaps between words, using the transcript \
 times, and check each beat against the frames. Under fit, say honestly \
@@ -195,6 +204,9 @@ def schema(sound_names: list[str], music_names: list[str], app_names=()) -> dict
         })},
         "sounds": {"type": "array", "items": _obj({
             "at_s": num, "name": {"type": "string", "enum": sound_enum},
+        })},
+        "pauses": {"type": "array", "items": _obj({
+            "at_s": num, "hold_s": num, "sound": {"type": "string", "enum": ["none", *sound_names]},
         })},
         "stickers": {"type": "array", "items": _obj({
             "start_s": num, "end_s": num,
@@ -430,6 +442,17 @@ def tidy(plan: dict, words, duration: float, bounds=()) -> dict:
                 continue
             beats.append({**b, "start_s": round(ps, 3), "end_s": round(pe, 3), **framing})
     plan["beats"] = beats
+    # Pauses only where a kept beat shows the frame, at most three, not on top of each other.
+    pauses = []
+    for q in sorted(plan.get("pauses") or [], key=lambda q: q.get("at_s", 0)):
+        t = q.get("at_s", -1)
+        if not any(b["start_s"] <= t <= b["end_s"] for b in beats):
+            continue
+        if pauses and t - pauses[-1]["at_s"] < 0.5:
+            continue
+        pauses.append({"at_s": round(t, 3), "hold_s": round(_clamp(q.get("hold_s", 0.8), 0.3, 1.5), 2),
+                       "sound": q.get("sound", "none")})
+    plan["pauses"] = pauses[:3]
     ending = plan.get("ending") or {}
     plan["ending"] = {"freeze_s": _clamp(ending.get("freeze_s", 0), 0.0, 3.5),
                       "tint": ending.get("tint") if ending.get("tint") in TINTS else "none",
