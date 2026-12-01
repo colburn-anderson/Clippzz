@@ -325,8 +325,10 @@ def speech_events(words, beats: list[Beat], fixes: dict[str, str] | None = None,
             if nxt - end < 0.6:
                 end = nxt
         end = min(end, b.out_e, start + MAX_CAPTION_S)
-        if b.hold and b.out_s + b.dur - to_out(c["e"], beats) < 0.5:
-            end = b.out_e  # the words right before a pause stay up through it
+        last_in_beat = k + 1 == len(chunks) or chunks[k + 1]["bi"] != c["bi"]
+        if b.hold and last_in_beat and b.out_s + b.dur - to_out(c["e"], beats) < 0.5:
+            end = b.out_e  # the last words before a pause stay up through it (only the last:
+            #                clip 12 showed "GOT MY" and "BRO?" on top of each other)
         if end - start >= 0.08:
             events.append(Event(round(start, 3), round(end, 3), c["text"], c["colour"]))
     return events

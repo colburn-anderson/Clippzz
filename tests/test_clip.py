@@ -216,6 +216,11 @@ class PauseTest(unittest.TestCase):
         ev = render.speech_events([[10.5, 10.9, "my"], [10.9, 11.0, "bro"]], beats)
         self.assertEqual(ev[-1].text, "MY BRO")
         self.assertAlmostEqual(ev[-1].end, 1.8)
+        # Only the last caption holds; the one before it still gives way (clip 12: "GBRO?Y").
+        ev = render.speech_events([[10.2, 10.4, "got"], [10.4, 10.6, "my"], [10.75, 11.0, "bro?"]], beats)
+        self.assertEqual([e.text for e in ev], ["GOT MY", "BRO?"])
+        self.assertLessEqual(ev[0].end, ev[1].start)
+        self.assertAlmostEqual(ev[1].end, 1.8)
 
     def test_the_planner_keeps_pauses_inside_kept_shots(self):
         plan = planner.tidy({"beats": [{"start_s": 1.0, "end_s": 3.0}], "pauses": [
