@@ -118,8 +118,9 @@ most, one or two emoji, no hashtags (for example "Speed ran to Kai's room for \
 ONE bite and took the whole plate 😭🍽️").
 
 15. The owner's note on this moment comes first. When it says where to \
-start or end, which beats to keep, what the captions say or which song to \
-use, follow it exactly, even where it goes against a rule above. Captions it \
+start or end, which beats to keep, what the captions say, where to pause, or \
+which song or sound effect to use, follow it exactly, even where it goes \
+against a rule above. Captions it \
 quotes are stage directions, used as written. Stream times in it (like \
 2:06:30) are converted with the section's start time given below.
 

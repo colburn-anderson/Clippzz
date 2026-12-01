@@ -238,6 +238,29 @@ class CaptionCrossCheckTest(unittest.TestCase):
         self.assertEqual([(d[2], d[3]) for d in diffs], [("you're", "GIVE"), ("bank,", "BACK."),
                                                          ("playin'.", "PLAYING,")])
 
+    def test_a_line_only_youtube_heard_is_added_where_whisper_heard_nothing(self):
+        # Clip 12: whisper dropped "but why they got my bro?", screamed between two lines it heard.
+        whisper = [[0.0, 0.4, "they"], [0.4, 0.6, "got"], [0.6, 1.0, "tigers"], [5.0, 5.3, "hell"], [5.3, 5.6, "no"]]
+        yt = [(0.0, "they"), (0.4, "got"), (0.6, "tigers"), (2.0, "why"), (2.2, "they"), (2.4, "got"),
+              (2.6, "my"), (2.8, "bro?"), (5.0, "hell"), (5.3, "no")]
+        merged, diffs = captions.reconcile(whisper, yt)
+        self.assertEqual(" ".join(w[2] for w in merged), "they got tigers why they got my bro? hell no")
+        self.assertEqual(merged[3][:2], [2.0, 2.2])
+        self.assertEqual(merged[7][:2], [2.8, 3.4])
+        self.assertIn((2.0, 3.4, "", "why they got my bro?"), diffs)
+
+    def test_a_youtube_only_word_over_whispers_words_is_left_out(self):
+        merged, _ = captions.reconcile([[0.0, 0.4, "hey"], [0.4, 1.0, "there"]],
+                                       [(0.0, "hey"), (0.5, "um"), (0.7, "there")])
+        self.assertEqual([w[2] for w in merged], ["hey", "there"])
+
+    def test_words_whisper_timed_far_off_take_youtubes_times(self):
+        # Clip 12: whisper put "locked up" 1.8 s before he said it.
+        whisper = [[0.0, 0.3, "they"], [0.3, 0.6, "got"], [4.0, 4.4, "locked"], [4.4, 4.8, "up"]]
+        yt = [(0.0, "they"), (0.3, "got"), (5.9, "locked"), (6.2, "up")]
+        merged, _ = captions.reconcile(whisper, yt)
+        self.assertEqual([w[:2] for w in merged], [[0.0, 0.3], [0.3, 0.6], [5.9, 6.2], [6.2, 6.6]])
+
     def test_far_apart_words_are_not_swapped(self):
         merged, diffs = captions.reconcile([[0.0, 0.3, "hello"]], [(9.0, "goodbye")])
         self.assertEqual(merged, [[0.0, 0.3, "hello"]])
